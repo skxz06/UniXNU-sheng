@@ -47,7 +47,7 @@ static uint32_t answer(const uint8_t *request, uint8_t *out)
             keyboard_set_count++;
             put32(out + 16, keyboard_set_value); put32(out + 20, keyboard_set_result);
         } else {
-            CHECK(property == SHENG_BATTMGR_SMART_CHG);  /* 0x2a (BmInputSuspend) must NEVER be written */
+            CHECK(property == SHENG_BATTMGR_SMART_CHG);  /* 0x29 (BmInputSuspend) must NEVER be written */
             smart_chg_set_value = le32(request + 20);
             smart_chg_set_count++;
             if (!smart_chg_set_result) {
@@ -179,18 +179,18 @@ int main(void)
     /* With the fuel gauges answering, the charge is their remaining over full: (1000 + 1000) / (5000 + 4800) = 20 %, whatever the
      * capacity property says; a gauge that stops answering falls back to the property. */
     board_answers = 1;
-    board[0x8a] = 1000; board[0x8b] = 5000; board[0xa6] = 1000; board[0xa7] = 4800;
+    board[0x89] = 1000; board[0x8a] = 5000; board[0xa1] = 1000; board[0xa2] = 4800;
     battery[4] = 100;
     sheng_battmgr_refresh(&b, 0);
     run_cycle(&b);
     sheng_battmgr_snapshot(&b, &s);
     CHECK(s.percent == 20 && s.charge_known && !s.critical);
-    board[0xa6] = 4800;  /* rounds: 5800 * 100 / 9800 = 59.18 */
+    board[0xa1] = 4800;  /* rounds: 5800 * 100 / 9800 = 59.18 */
     sheng_battmgr_refresh(&b, 0);
     run_cycle(&b);
     sheng_battmgr_snapshot(&b, &s);
     CHECK(s.percent == 59);
-    board[0x8a] = 5000; board[0xa6] = 4900;  /* more than full reads 100 */
+    board[0x89] = 5000; board[0xa1] = 4900;  /* more than full reads 100 */
     sheng_battmgr_refresh(&b, 0);
     run_cycle(&b);
     sheng_battmgr_snapshot(&b, &s);
@@ -245,13 +245,13 @@ int main(void)
     sheng_battmgr_init(&b);
     CHECK(b.keyboard_wanted == -1 && b.keyboard_acked == -1 && b.keyboard_in_flight == -1);
     sheng_battmgr_keyboard(&b, 1);
-    CHECK(sheng_battmgr_next(&b, request) == 24 && le32(request + 8) == 0x51 && le32(request + 16) == 0xe4 && le32(request + 20) == 1);
+    CHECK(sheng_battmgr_next(&b, request) == 24 && le32(request + 8) == 0x51 && le32(request + 16) == 0xdf && le32(request + 20) == 1);
     CHECK(sheng_battmgr_next(&b, reply) == 0);
     sheng_battmgr_keyboard(&b, 0);  /* detach before the attach reply */
     answer(request, reply);
-    put32(reply + 12, 0xe3);
+    put32(reply + 12, 0xde);
     CHECK(sheng_battmgr_receive(&b, reply, 24) == BmIgnored && b.keyboard_in_flight == 1);
-    put32(reply + 12, 0xe4);
+    put32(reply + 12, 0xdf);
     CHECK(sheng_battmgr_receive(&b, reply, 24) == BmAnswer && b.keyboard_acked == 1);
     CHECK(sheng_battmgr_next(&b, request) == 24 && le32(request + 20) == 0);
     answer(request, reply);
@@ -369,8 +369,8 @@ int main(void)
 
     /* Stale/default BmPowerMax (33 W) on CDP or unverified DCP does not override measured V*I; verified PD uses BmPowerMax. */
     board_answers = 1;
-    board[0x8a] = 3100000; board[0x8b] = 4600000; board[0xa6] = 3139000; board[0xa7] = 4487000;
-    board[0x33] = 33; board[0x18] = 0; board[0x07] = 0;
+    board[0x89] = 3100000; board[0x8a] = 4600000; board[0xa1] = 3139000; board[0xa2] = 4487000;
+    board[0x32] = 33; board[0x17] = 0; board[0x07] = 0;
     usb[0] = 1; usb[6] = 3; usb[7] = 3; usb[1] = 4572000; usb[4] = 900000; usb[3] = 900000;
     sheng_battmgr_init(&b);
     sheng_battmgr_refresh(&b, 1);
@@ -382,7 +382,7 @@ int main(void)
     run_cycle(&b);
     sheng_battmgr_snapshot(&b, &s);
     CHECK(s.adapter_family == 0xe0004004u && s.adapter_watts == 26);
-    board[0x07] = 8; board[0x18] = 1; board[0x33] = 120;
+    board[0x07] = 8; board[0x17] = 1; board[0x32] = 120;
     sheng_battmgr_refresh(&b, 0);
     run_cycle(&b);
     sheng_battmgr_snapshot(&b, &s);
@@ -516,14 +516,14 @@ int main(void)
     CHECK(s.health == 3 && !s.health_good);
     battery[1] = 1; battery[5] = 96;
 
-    /* Opt-in hardware bypass charge limit via OP_BOARD_SET 0x70 (XM_PROP_SMART_CHG):
+    /* Opt-in hardware bypass charge limit via OP_BOARD_SET 0x6f (XM_PROP_SMART_CHG):
      * default off, NAV 0x03 enable with normalized readback 2, bypass_holding semantics, honest charging > 150 mA,
      * unplug/replug zero oscillation & zero writes, ADSP reset re-apply on replug, threshold change 80 -> 70 (and in-flight change),
      * mid-cycle disable, two-stage clean disable (0x02 -> 0x00 and 0x10 -> 0x00), NAV ignored -> GLOBAL 0x11 auto-fallback,
      * double-mode failure, write errors (never-active & previously-active), timeout fallback, and disable-stuck bounded fault. */
     {
         board_answers = 1;
-        board[0x8a] = 0; board[0x8b] = 0; board[0xa6] = 0; board[0xa7] = 0;
+        board[0x89] = 0; board[0x8a] = 0; board[0xa1] = 0; board[0xa2] = 0;
         board[SHENG_BATTMGR_INPUT_SUSPEND] = 0;
         board[SHENG_BATTMGR_SMART_CHG] = 0;
         smart_chg_set_count = 0; smart_chg_set_value = 99; smart_chg_set_result = 0;
@@ -533,7 +533,7 @@ int main(void)
         usb[0] = 1; usb[6] = 6; usb[7] = 6; battery[0] = 1; battery[4] = 9500; battery[9] = -2000000;
         sheng_battmgr_init(&b);
 
-        /* 1. Default limit == 0 never touches XM_PROP_SMART_CHG (0x70) even at 95 %. */
+        /* 1. Default limit == 0 never touches XM_PROP_SMART_CHG (0x6f) even at 95 %. */
         sheng_battmgr_refresh(&b, 1); run_cycle(&b);
         sheng_battmgr_snapshot(&b, &s);
         CHECK(smart_chg_set_count == 0 && !b.charge_suspended_by_us && !b.charge_limit_faulted);
@@ -556,7 +556,7 @@ int main(void)
         answer(request, reply);
         CHECK(sheng_battmgr_receive(&b, reply, 24) == BmAnswer && b.suspend_acked == 1 &&
               b.suspend_verify_pending == 1 && b.charge_suspended_by_us == 0);
-        run_cycle(&b);  /* read-back verification cycle: board[0x70] == 2 (normalized != 0) */
+        run_cycle(&b);  /* read-back verification cycle: board[0x6f] == 2 (normalized != 0) */
         CHECK(smart_chg_set_count == 1 && board[SHENG_BATTMGR_SMART_CHG] == 2 && b.value[BmSmartChg] == 2);
         CHECK(b.charge_suspended_by_us == 1 && b.smart_chg_mode == 1 && b.smart_chg_applied_pct == 80 &&
               b.suspend_wanted == -1 && b.suspend_tries == 0 && !b.charge_limit_faulted);
@@ -589,7 +589,7 @@ int main(void)
         failing_battery = 0xffffffffu;
         battery[9] = 0;
 
-        /* 4. Unplug / replug: MUST NOT clear 0x70, ZERO writes and ZERO oscillation across plug cycles! */
+        /* 4. Unplug / replug: MUST NOT clear 0x6f, ZERO writes and ZERO oscillation across plug cycles! */
         usb[0] = 0; battery[0] = 2; battery[9] = 800000;
         for (unsigned i = 0; i < 3; ++i) {
             sheng_battmgr_refresh(&b, 0); run_cycle(&b);

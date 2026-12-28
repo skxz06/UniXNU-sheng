@@ -36,24 +36,24 @@ static unsigned answer(struct firmware *f, const uint8_t *request, unsigned byte
     memset(reply,0,52); store(reply,32778); store(reply+4,1); store(reply+8,opcode); store(reply+12,property);
     if (opcode==0x51) {
         if (property==1) memcpy(f->gauge_challenge[request[48]],request+16,32);
-        else if (property==3 || property==0xa5) f->gauges|=property==3?1:2;
-        else if (property>=0x0d && property<=0x11) {
-            f->vdm=property-0x0c;
-            if (property==0x10) {
+        else if (property==3 || property==0xa0) f->gauges|=property==3?1:2;
+        else if (property>=0x0c && property<=0x10) {
+            f->vdm=property-0x0b;
+            if (property==0x0f) {
                 const uint8_t seed_wire[16]={0x05,0x77,0xe9,0xd6,0xf4,0xf5,0xc7,0x06,0x00,0x40,0x7a,0xdf,0xb8,0x67,0x74,0x8c};
                 require(!memcmp(request+16,seed_wire,16),"MiPPS session seed word order differs from Linux");
             }
-            if (property==0x11)
+            if (property==0x10)
                 for (unsigned i=0;i<16;i++) f->adapter_challenge[i]=request[16+(i&~3u)+3-(i&3u)];
-        } else if (property==0x12) f->verified=word(request+20);
-        else if (property==0x14) f->vdm=8;
-        else if (property==0x18) f->pd_verified=word(request+20);
+        } else if (property==0x11) f->verified=word(request+20);
+        else if (property==0x13) f->vdm=8;
+        else if (property==0x17) f->pd_verified=word(request+20);
         return 24;
     }
     if (property==1) {
         hmac(gauge_key,32,f->gauge_challenge[request[48]],32,reply+16); return 48;
     }
-    if (property==0x11) {
+    if (property==0x10) {
         uint8_t message[20], digest[32];
         memcpy(message,f->adapter_challenge,16);
         memcpy(message+16,"\x12\x34\x56\x78",4);
@@ -64,18 +64,18 @@ static unsigned answer(struct firmware *f, const uint8_t *request, unsigned byte
     }
     uint32_t value=0;
     if (property==3) value=f->gauges&1;
-    else if (property==0xa5) value=(f->gauges>>1)&1;
-    else if (property==0x17) {
+    else if (property==0xa0) value=(f->gauges>>1)&1;
+    else if (property==0x16) {
         if (!f->first_svid_step) f->first_svid_step=++f->step;
         if (f->require_host_for_svid && !f->host_role_seen) value=0;
         else if (f->svid_zeros>0) {f->svid_zeros--; value=0;}
         else value=f->non_xiaomi?0x8086:0x2717;
-    } else if (property==0x19) {
+    } else if (property==0x18) {
         if (!f->first_pdo2_step) f->first_pdo2_step=++f->step;
         if (f->pdo2_zeros>0) {f->pdo2_zeros--; value=0;}
         else value=0x2d12c;
-    } else if (property==0x1a) value=f->vdm;
-    else if (property==0x16) value=0x12345678;
+    } else if (property==0x19) value=f->vdm;
+    else if (property==0x15) value=0x12345678;
     store(reply+16,value); return 24;
 }
 static void complete(ShengChargeAuth *a, struct firmware *f, uint64_t *time) {
@@ -91,7 +91,7 @@ static void complete(ShengChargeAuth *a, struct firmware *f, uint64_t *time) {
         if (!bytes) {now++; continue;}
         unsigned n=answer(f,request,bytes,reply);
         if (guard==1) {
-            store(reply+12,0xa5);
+            store(reply+12,0xa0);
             require(!sheng_charge_auth_receive(a,reply,n,now) && a->pending,"Unrelated GLINK answer consumed the authentication request");
             store(reply+12,3);
         }
@@ -210,8 +210,8 @@ static void delayed_svid_and_throttle(void) {
             unsigned bn = sheng_charge_auth_next(&a, now, req);
             if (!bn) {now++; continue;}
             if (g == 0)
-                require(bn == 24 && a.state == ChargeAdapterCheck && word(req + 16) == 0x19 && a.pdo2_reprobes == rp + 1,
-                        "Background PDO2 re-probe did not issue 0x19 read");
+                require(bn == 24 && a.state == ChargeAdapterCheck && word(req + 16) == 0x18 && a.pdo2_reprobes == rp + 1,
+                        "Background PDO2 re-probe did not issue 0x18 read");
             unsigned rn = answer(&no_pdo2, req, bn, rep);
             require(sheng_charge_auth_receive(&a, rep, rn, now), "Background PDO2 re-probe reply rejected");
         }
@@ -243,8 +243,8 @@ static void delayed_svid_and_throttle(void) {
         unsigned bn = sheng_charge_auth_next(&a, now, req);
         if (!bn) {now++; continue;}
         if (g == 0)
-            require(bn == 24 && a.state == ChargeAdapterCheck && word(req + 16) == 0x19,
-                    "Late PDO2 re-probe did not issue 0x19 read");
+            require(bn == 24 && a.state == ChargeAdapterCheck && word(req + 16) == 0x18,
+                    "Late PDO2 re-probe did not issue 0x18 read");
         unsigned rn = answer(&late_pdo2, req, bn, rep);
         require(sheng_charge_auth_receive(&a, rep, rn, now), "Late PDO2 re-probe reply rejected");
     }
@@ -274,13 +274,13 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (a.state == ChargeCheckPdVerified && prop == 0x18 && op == 0x50) saw_pd_ver = 1;
-            if (a.state == ChargeCheckFastchg && prop == 0x2b && op == 0x50) saw_fastchg = 1;
-            if (a.state == ChargeAdapterCheck && prop == 0x19 && op == 0x50) saw_pdo2 = 1;
-            if (op == 0x51 && prop >= 0x0d && prop <= 0x11) saw_vdm = 1;
+            if (a.state == ChargeCheckPdVerified && prop == 0x17 && op == 0x50) saw_pd_ver = 1;
+            if (a.state == ChargeCheckFastchg && prop == 0x2a && op == 0x50) saw_fastchg = 1;
+            if (a.state == ChargeAdapterCheck && prop == 0x18 && op == 0x50) saw_pdo2 = 1;
+            if (op == 0x51 && prop >= 0x0c && prop <= 0x10) saw_vdm = 1;
             memset(reply, 0, sizeof reply);
             store(reply, 32778); store(reply + 4, 1); store(reply + 8, op); store(reply + 12, prop);
-            if (op == 0x50 && (prop == 3 || prop == 0xa5 || prop == 0x18 || prop == 0x2b)) store(reply + 16, 1);
+            if (op == 0x50 && (prop == 3 || prop == 0xa0 || prop == 0x17 || prop == 0x2a)) store(reply + 16, 1);
             require(sheng_charge_auth_receive(&a, reply, 24, now), "already-verified reply rejected");
         }
         require(saw_pd_ver && saw_fastchg && !saw_pdo2 && !saw_vdm && a.adapter_verified == 1 && a.state == ChargeDone,
@@ -298,16 +298,16 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (a.state == ChargeAdapterCheck && prop == 0x19 && op == 0x50) {saw_pdo2 = 1; break;}
+            if (a.state == ChargeAdapterCheck && prop == 0x18 && op == 0x50) {saw_pdo2 = 1; break;}
             memset(reply, 0, sizeof reply);
             store(reply, 32778); store(reply + 4, 1); store(reply + 8, op); store(reply + 12, prop);
-            if (op == 0x50 && (prop == 3 || prop == 0xa5 || prop == 0x18)) store(reply + 16, 1);
+            if (op == 0x50 && (prop == 3 || prop == 0xa0 || prop == 0x17)) store(reply + 16, 1);
             sheng_charge_auth_receive(&a, reply, 24, now);
         }
         require(saw_pdo2, "PD_VERIFIED=1 && FASTCHGMODE=0 did not proceed to PDO2");
     }
 
-    /* 3. HostRole timeout (3000 ms) and host_ready < 0 both fall back to SVID (0x17); -16 aborts cleanly. */
+    /* 3. HostRole timeout (3000 ms) and host_ready < 0 both fall back to SVID (0x16); -16 aborts cleanly. */
     for (int mode = 0; mode < 3; ++mode) {
         sheng_charge_auth_init(&a, &crypto);
         sheng_charge_auth_observe(&a, 1, 6, 0);
@@ -325,11 +325,11 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (prop == 0x17 && op == 0x50 && a.state == ChargeAdapterCheck) {saw_svid = 1; break;}
+            if (prop == 0x16 && op == 0x50 && a.state == ChargeAdapterCheck) {saw_svid = 1; break;}
             memset(reply, 0, sizeof reply);
             store(reply, 32778); store(reply + 4, 1); store(reply + 8, op); store(reply + 12, prop);
-            if (op == 0x50 && (prop == 3 || prop == 0xa5)) store(reply + 16, 1);
-            else if (op == 0x50 && prop == 0x19) store(reply + 16, 0x2d12c);
+            if (op == 0x50 && (prop == 3 || prop == 0xa0)) store(reply + 16, 1);
+            else if (op == 0x50 && prop == 0x18) store(reply + 16, 0x2d12c);
             sheng_charge_auth_receive(&a, reply, 24, now);
         }
         if (mode == 0) {
@@ -341,7 +341,7 @@ static void sharkywoa_parity(void) {
         }
     }
 
-    /* 4. VDM5 waits 500 ms after VDM4, digest 0x11 waits 500 ms after VDM5, transient VdmState err keeps polling,
+    /* 4. VDM5 waits 500 ms after VDM4, digest 0x10 waits 500 ms after VDM5, transient VdmState err keeps polling,
      *    and AdapterId retries 14 zeros and succeeds on the 15th read. */
     {
         struct firmware fw = {0};
@@ -356,23 +356,23 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (op == 0x51 && prop == 0x11) vdm5_sent_at = now;
-            if (op == 0x50 && prop == 0x11) digest_sent_at = now;
+            if (op == 0x51 && prop == 0x10) vdm5_sent_at = now;
+            if (op == 0x50 && prop == 0x10) digest_sent_at = now;
             unsigned rn = answer(&fw, request, n, reply);
-            if (a.state == ChargeVdmState && op == 0x50 && prop == 0x1a && a.vdm_command == 2 && !vdm_err_injected) {
+            if (a.state == ChargeVdmState && op == 0x50 && prop == 0x19 && a.vdm_command == 2 && !vdm_err_injected) {
                 vdm_err_injected = 1;
                 store(reply + 20, 5); /* transient error */
-            } else if (a.state == ChargeAdapterId && op == 0x50 && prop == 0x16 && id_reads++ < 14) {
+            } else if (a.state == ChargeAdapterId && op == 0x50 && prop == 0x15 && id_reads++ < 14) {
                 store(reply + 16, 0);
             }
             require(sheng_charge_auth_receive(&a, reply, rn, now), "timing test reply rejected");
-            if (op == 0x50 && prop == 0x1a && fw.vdm == 4 && !vdm4_ok_at) vdm4_ok_at = now;
-            if (op == 0x50 && prop == 0x1a && fw.vdm == 5 && !vdm5_ok_at) vdm5_ok_at = now;
+            if (op == 0x50 && prop == 0x19 && fw.vdm == 4 && !vdm4_ok_at) vdm4_ok_at = now;
+            if (op == 0x50 && prop == 0x19 && fw.vdm == 5 && !vdm5_ok_at) vdm5_ok_at = now;
         }
         require(a.state == ChargeDone && a.adapter_verified == 1 && id_reads == 15,
                 "AdapterId 15-try retry or transient VdmState poll failed");
         require(vdm4_ok_at && vdm5_sent_at - vdm4_ok_at == 500, "VDM5 did not wait 500 ms after VDM4");
-        require(vdm5_ok_at && digest_sent_at - vdm5_ok_at == 500, "VDM digest (0x11) did not wait 500 ms after VDM5");
+        require(vdm5_ok_at && digest_sent_at - vdm5_ok_at == 500, "VDM digest (0x10) did not wait 500 ms after VDM5");
     }
 
     /* 5. Whole-MiPPS retry (3 attempts x 1000 ms) on HMAC mismatch: succeeds on 2nd attempt, gives up after 3rd. */
@@ -388,7 +388,7 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (op == 0x51 && prop == 0x18) {
+            if (op == 0x51 && prop == 0x17) {
                 pd_marks++;
                 if (pd_marks == 1) flaky.corrupt = 0; /* 2nd attempt succeeds */
             }
@@ -409,7 +409,7 @@ static void sharkywoa_parity(void) {
             unsigned n = sheng_charge_auth_next(&a, now, request);
             if (!n) continue;
             uint32_t op = word(request + 8), prop = word(request + (n == 24 ? 16 : 12));
-            if (op == 0x51 && prop == 0x18) pd_marks++;
+            if (op == 0x51 && prop == 0x17) pd_marks++;
             unsigned rn = answer(&bad, request, n, reply);
             sheng_charge_auth_receive(&a, reply, rn, now);
         }

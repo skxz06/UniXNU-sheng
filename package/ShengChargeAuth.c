@@ -143,7 +143,7 @@ static void vdm_next(ShengChargeAuth *a, uint64_t now) {
         a->state = ChargeVdmWrite;
         a->due_ms = now + (a->vdm_command == 5 ? VdmReadDigestDelayMs : 5);
     } else {
-        /* SharkyWoA: wait 500 ms after VDM5 confirms before reading VDM5 digest (0x11). */
+        /* SharkyWoA: wait 500 ms after VDM5 confirms before reading VDM5 digest (0x10). */
         a->state = ChargeVdmDigest;
         a->due_ms = now + VdmReadDigestDelayMs;
     }
@@ -229,7 +229,7 @@ uint32_t sheng_charge_auth_next(ShengChargeAuth *a, uint64_t now, uint8_t out[SH
             diagnostics(a, -16);
             return sheng_charge_auth_next(a, now, out);
         }
-        /* SharkyWoA: on SET_UOR error or 3000 ms timeout, fall back to probing SVID (0x17). */
+        /* SharkyWoA: on SET_UOR error or 3000 ms timeout, fall back to probing SVID (0x16). */
         if (a->host_ready < 0 || now >= a->deadline_ms) {
             a->tries = 0; a->state = ChargeAdapterCheck; a->due_ms = now;
             return sheng_charge_auth_next(a, now, out);

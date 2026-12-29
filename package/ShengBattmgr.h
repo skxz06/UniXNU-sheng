@@ -78,7 +78,7 @@ typedef struct {
     uint8_t keyboard_tries;
     uint32_t keyboard_sets;
     int32_t keyboard_result;
-    /* Opt-in hardware bypass charge limit (0 disabled/default, 60..95 %) via OP_BOARD_SET 0x70 (XM_PROP_SMART_CHG). */
+    /* Opt-in hardware bypass charge limit (0 disabled/default, 60..95 %) via OP_BOARD_SET 0x6f (XM_PROP_SMART_CHG). */
     uint8_t charge_limit_pct;
     uint8_t charge_suspended_by_us;   /* 1 when smart_chg is active and read-back != 0 */
     uint8_t charge_limit_faulted;
